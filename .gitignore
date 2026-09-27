@@ -2,3 +2,4 @@
 pgdata/
 .env
 backups/
+.aider*
