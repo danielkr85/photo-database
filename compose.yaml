@@ -47,6 +47,7 @@ services:
       APP_S3_BUCKET: ${APP_S3_BUCKET:?set APP_S3_BUCKET in .env}
       APP_PROCESSING_WORKERS: ${APP_PROCESSING_WORKERS:-2}
       APP_PROCESSING_WORK_DIR: /work
+      APP_TIME_ZONE: ${TZ:-UTC}
       TZ: ${TZ:-UTC}
     volumes:
       # Server-side scans read from here. Read-only: the app can never delete or change source files.

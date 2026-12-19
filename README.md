@@ -16,7 +16,7 @@ creates the empty `photos` database, its non-superuser owner role, and the `cite
 
 | File | Use |
 |---|---|
-| `compose.dev.yaml` | Database only, port 5432 published. For running photo-service from the IDE (`postgres` profile). |
+| `compose.dev.yaml` | PostgreSQL (5432) and MinIO standing in for S3 (9000 API, 9001 console). For running photo-service from the IDE (`postgres` profile) without an AWS bucket. |
 | `compose.yaml` | Full stack (ui, api, db) behind the shared edge Caddy. Publishes no ports. For the server. |
 | `.env.example` | Every setting for both files. Copy it to `.env`. |
 | `db/init/` | First-start init: app role, database, extensions. |
@@ -27,11 +27,11 @@ creates the empty `photos` database, its non-superuser owner role, and the `cite
 
 Both compose files use the project name `photos`, so they share one data volume: `photos_photo_data`.
 
-## Development database (Windows, podman)
+## Development database and object store (Windows, podman)
 
 ```powershell
 podman machine start                      # if it isn't running
-Copy-Item .env.example .env               # then set POSTGRES_SUPERUSER_PASSWORD and APP_DB_PASSWORD
+Copy-Item .env.example .env               # then set POSTGRES_SUPERUSER_PASSWORD, APP_DB_PASSWORD, MINIO_ROOT_PASSWORD
 podman compose -f compose.dev.yaml up -d
 podman compose -f compose.dev.yaml ps     # "healthy" after a few seconds
 ```
@@ -41,10 +41,15 @@ environment variable `PODMAN_COMPOSE_WARNING_LOGS=false` to silence it.
 
 Point photo-service at it with the `postgres` profile:
 `SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/photos`, `SPRING_DATASOURCE_USERNAME=photos`,
-`SPRING_DATASOURCE_PASSWORD=<APP_DB_PASSWORD>`.
+`SPRING_DATASOURCE_PASSWORD=<APP_DB_PASSWORD>`, plus `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` for media. The
+service creates the `photos` bucket on startup; browse it in the MinIO console at http://localhost:9001.
+
+MinIO no longer publishes images on Docker Hub or Quay, so the dev stack uses Chainguard's build
+(`cgr.dev/chainguard/minio:latest`, the only free tag). Production uses AWS S3 (see `aws/`); MinIO's default CORS
+allows any origin and exposes `ETag`, which browser uploads need.
 
 photo-service does **not** need this repo for its tests or its `local` profile. It starts its own throwaway
-Postgres with Testcontainers.
+Postgres and MinIO with Testcontainers.
 
 The init script runs only on an **empty** volume. To change the role or database name later, either run the SQL by
 hand or start over with `podman compose -f compose.dev.yaml down -v`, which deletes all data.

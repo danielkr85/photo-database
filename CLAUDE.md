@@ -5,7 +5,7 @@ PostgreSQL runtime for the photo album, plus the full-stack compose file. Siblin
 migrating: change things directly, no compatibility shims.
 
 ## What lives here (and what doesn't)
-- `compose.dev.yaml`: DB only, publishes 5432 (dev). `compose.yaml`: ui + api + db behind the shared edge Caddy,
+- `compose.dev.yaml`: DB + MinIO (Chainguard image; S3 stand-in), publishes 5432, 9000, 9001 (dev). `compose.yaml`: ui + api + db behind the shared edge Caddy,
   no published ports (server). Both use project name `photos` → volume `photos_photo_data`, container `photos_db`
   (dev). Keep db settings in the two files identical.
 - `db/init/01-app-role.sh` runs only on an empty volume: creates the non-superuser `photos` role + database and the

@@ -1,9 +1,11 @@
-# Development database only: PostgreSQL for running photo-service from the IDE (profile `postgres`).
+# Development services for running photo-service from the IDE (profile `postgres`): PostgreSQL, plus MinIO
+# standing in for S3 so uploads work without an AWS bucket.
 # Shares the project name and volume with compose.yaml, so the dev DB and the full stack see the same data.
 #
 #   podman compose -f compose.dev.yaml up -d
 #
-# Configuration comes from .env (copy .env.example). Never use this file on the server: it publishes 5432.
+# Configuration comes from .env (copy .env.example). Never use this file on the server: it publishes 5432, 9000
+# and 9001.
 name: photos
 
 services:
@@ -35,5 +37,28 @@ services:
       timeout: 5s
       retries: 5
 
+  minio:
+    # S3-compatible object store. MinIO no longer publishes images on Docker Hub or Quay; Chainguard builds the
+    # current release (`latest` is the only free tag). photo-service creates the bucket on startup.
+    image: cgr.dev/chainguard/minio:latest
+    container_name: photos_minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-photos}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env (at least 8 characters)}
+    volumes:
+      - minio_data:/data
+    ports:
+      # 9000: S3 API (the browser uploads and downloads here through presigned URLs); 9001: web console.
+      - "${DB_BIND:-0.0.0.0}:${MINIO_PORT:-9000}:9000"
+      - "${DB_BIND:-0.0.0.0}:${MINIO_CONSOLE_PORT:-9001}:9001"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   photo_data:
+  minio_data:
