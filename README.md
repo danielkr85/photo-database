@@ -1,155 +1,112 @@
-# Postgres Docker Compose
+# photo-database
 
-This repository contains a minimal Docker Compose configuration to run a PostgreSQL instance locally.
-
-Files added
-- `docker-compose.yml` — Compose file that defines a `db` service using the official Postgres image, a host bind mount by default (./pgdata), and a healthcheck.
-- `.env` — Default environment variables (username, password, database).
-
-Quick start (PowerShell)
-
-1. Optionally edit `.env` to change credentials.
-
-2. Start Postgres in the background:
+The PostgreSQL runtime for the photo album, plus the compose file that runs the whole stack. The three projects sit
+side by side:
 
 ```
-docker compose up -d
+photo-album/
+├── photo-database/   (this repo) PostgreSQL 18, role/extension init, backups, S3 setup, full-stack compose
+├── photo-service/    Spring Boot API: owns the schema (Flyway migrations), media processing, access control
+└── photo-ui/         Angular front end
 ```
 
-3. Check status and logs:
+**The schema is not defined here.** Flyway in photo-service creates and migrates it on startup. This repo only
+creates the empty `photos` database, its non-superuser owner role, and the `citext`/`pg_trgm` extensions
+(`db/init/01-app-role.sh`, run once when the volume is first created).
 
-```
-docker compose ps
-docker compose logs -f db
-```
+| File | Use |
+|---|---|
+| `compose.dev.yaml` | Database only, port 5432 published. For running photo-service from the IDE (`postgres` profile). |
+| `compose.yaml` | Full stack (ui, api, db) behind the shared edge Caddy. Publishes no ports. For the server. |
+| `.env.example` | Every setting for both files. Copy it to `.env`. |
+| `db/init/` | First-start init: app role, database, extensions. |
+| `scripts/backup.sh`, `restore.sh` | Server backups (pg_dump, rotation, optional rclone off-site copy) and restore drills. |
+| `scripts/backup_db.ps1`, `restore_db.ps1` | The same for the dev database on Windows (used by the VS Code tasks). |
+| `aws/` | S3 bucket, CORS, lifecycle and IAM setup for media storage. |
+| `chart/` | Helm chart for running Postgres alone on Kubernetes (not used by the compose setup). |
 
-4. Connect with psql inside the container:
+Both compose files use the project name `photos`, so they share one data volume: `photos_photo_data`.
 
-```
-docker compose exec db psql -U $env:POSTGRES_USER -d $env:POSTGRES_DB
-```
+## Development database (Windows, podman)
 
-If you prefer a host-based psql client, use the values from `.env` to connect on port `5432` (for example using a GUI client or `psql` on the host).
-
-Notes
-- The service is configured to persist database files into the host folder `./pgdata` by default (so data is directly visible in the repository folder).
-- To remove containers while keeping the `pgdata` folder, run `docker compose down`.
-- If you prefer Docker-managed storage instead, switch back to the named volume by editing `docker-compose.yml` (see the "Persisting data on the host" section).
-
-Persisting data on the host (optional)
-
-If you'd prefer the database files to be stored in a folder inside this repository (useful for simple backups or inspection), you can use a host bind mount instead of the named Docker volume.
-
-1. Create a `pgdata` folder at the repository root (PowerShell):
-
-```
-New-Item -ItemType Directory -Path .\pgdata
+```powershell
+podman machine start                      # if it isn't running
+Copy-Item .env.example .env               # then set POSTGRES_SUPERUSER_PASSWORD and APP_DB_PASSWORD
+podman compose -f compose.dev.yaml up -d
+podman compose -f compose.dev.yaml ps     # "healthy" after a few seconds
 ```
 
-2. Allow Docker access to your drive (Docker Desktop on Windows must have the drive/shared resource enabled).
+podman prints an "Executing external compose provider" banner on every `podman compose` call; set the user
+environment variable `PODMAN_COMPOSE_WARNING_LOGS=false` to silence it.
 
-3. Edit `docker-compose.yml` and switch the `volumes` entry for the `db` service from the named volume:
+Point photo-service at it with the `postgres` profile:
+`SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/photos`, `SPRING_DATASOURCE_USERNAME=photos`,
+`SPRING_DATASOURCE_PASSWORD=<APP_DB_PASSWORD>`.
 
-```
-- postgres_data:/var/lib/postgresql/data
-```
+photo-service does **not** need this repo for its tests or its `local` profile. It starts its own throwaway
+Postgres with Testcontainers.
 
-to the host bind mount (uncomment):
+The init script runs only on an **empty** volume. To change the role or database name later, either run the SQL by
+hand or start over with `podman compose -f compose.dev.yaml down -v`, which deletes all data.
 
-```
-# - ./pgdata:/var/lib/postgresql/data
-```
+### VS Code tasks
 
-so it becomes:
+Ctrl+Shift+P → "Tasks: Run Task":
 
-```
-- ./pgdata:/var/lib/postgresql/data
-```
+| Task | Shortcut (`.vscode/keybindings.json`) |
+|---|---|
+| Start / Stop / Restart Postgres | Ctrl+Alt+S / Ctrl+Alt+K / Ctrl+Alt+R |
+| View Logs | Ctrl+Alt+L |
+| Backup Database → `backups/photos-<timestamp>.dump` | Ctrl+Alt+B |
+| Restore Latest Backup (DANGER: replaces the dev DB, after a safety backup) | Ctrl+Alt+Shift+R |
+| psql Shell (app role / superuser), Show DB Sizes, List Volumes | |
+| Validate Compose Files | |
+| Clean All (DANGER: deletes the volume) | |
+| Helm: Lint / Template / Install / Upgrade / Uninstall / Status | |
 
-4. Restart the stack:
+### LAN access
 
-```
-docker compose down
-docker compose up -d
-```
+The dev database is published on `0.0.0.0:5432` so other machines on your LAN can reach it. Set `DB_BIND=127.0.0.1`
+in `.env` to limit it to this machine. Allowing it through the Windows firewall (run as Administrator):
 
-VS Code Tasks
-
-This project includes several VS Code tasks to help manage the Postgres instance. To run a task:
-1. Open the Command Palette (Ctrl+Shift+P)
-2. Type "Tasks: Run Task"
-3. Select one of these tasks:
-
-Database Control:
-- `Start Postgres`: Starts the database container
-- `Stop Postgres`: Stops and removes containers (keeps the data volume)
-- `Restart Postgres`: Restarts the container
-- `Clean All`: Removes containers AND volume (DANGER: deletes all data)
-
-Monitoring:
-- `View Logs`: Shows live container logs in a dedicated terminal
-- `List Volumes`: Shows all Podman volumes including pgdata
-- `psql Shell`: Opens a PostgreSQL interactive shell inside the container
-
-Backup:
-- `Backup Volume`: Exports the volume data to `./backups/postgres_backup_[timestamp].tar`
-
-Additional Tasks
-
-- `Restore Latest Backup (DANGER)`: Restores the most recent backup from `./backups` into the `pgdata` volume. This task will stop the stack, remove the named volume `pgdata`, recreate it, extract the backup into the volume, and restart the stack. Use with caution.
-- `Create Database (appdb)`: Runs `CREATE DATABASE appdb;` inside the running container. Change the database name in the task if you prefer a different name.
-- `Show DB Sizes`: Runs a query to display all databases and their sizes.
-
-Keyboard Shortcuts (workspace)
-
-The workspace includes a set of suggested keybindings you can enable in VS Code (see `.vscode/keybindings.json`) — default examples are:
-
-- Ctrl+Alt+S — Start Postgres
-- Ctrl+Alt+K — Stop Postgres
-- Ctrl+Alt+R — Restart Postgres
-- Ctrl+Alt+L — View Logs
-- Ctrl+Alt+B — Backup Volume
-- Ctrl+Alt+Shift+R — Restore Latest Backup (DANGER)
-
-Notes
-- The restore task expects a backup file named like `postgres_backup_YYYYMMDD_HHMMSS.tar` inside the `backups` folder. The task picks the most recent one.
-- All tasks use `podman` commands (adjust to `docker` if you prefer Docker Desktop). If you want Docker instead, I can add duplicate tasks that use `docker compose` and `docker volume` commands.
-
-Notes and caveats
-- Data is persisted in a named Podman volume `pgdata` and survives container restarts/recreation
-- Use `Clean All` task with caution - it will delete all database data
-- Backups are stored in the `backups` directory with timestamps
-
-Exposing the Postgres port for external access
-
-By default this compose file publishes Postgres on port 5432 and is now explicitly bound to all host network interfaces so other machines on your LAN can connect.
-
-1. Ensure your Windows firewall allows inbound TCP connections on port 5432 (or the port you choose). In PowerShell (run as Administrator) you can add a rule:
-
-```
+```powershell
 New-NetFirewallRule -DisplayName "Allow Postgres 5432" -Direction Inbound -LocalPort 5432 -Protocol TCP -Action Allow
 ```
 
-2. If you only want access from specific hosts, update `docker-compose.yml` to bind to a specific host IP instead of `0.0.0.0` (for example `192.168.1.100:5432:5432`).
+Never expose 5432 to the internet. Use an SSH tunnel instead (`ssh -L 5432:localhost:5432 user@host`).
 
-3. Test from another machine on the same network (replace `<HOST_IP>` with the host machine IP):
+## Server (full stack)
 
-```
-# using psql on a remote machine
-psql -h <HOST_IP> -p 5432 -U postgres -d postgres
-```
+Prerequisites:
+- The [edge](https://github.com/danielkr85/edge) project is running. It creates the `edge` network and terminates
+  TLS. Its `sites/photos.caddy` routes `/api/*` to `photo-api:8080` and everything else to `photo-ui:80`, and its
+  CSP allows the S3 bucket.
+- The S3 bucket and IAM user exist (`aws/README.md`).
+- photo-service and photo-ui are cloned next to this repo.
 
-4. If you're using `podman compose` or other runtimes, published ports are handled similarly but check the runtime docs — podman on Windows can behave differently than Docker Desktop.
-
-Security notes
-- Do not expose Postgres to the public internet without additional protections (VPN, SSH tunnel, firewall rules). If you must, use strong passwords, restrict allowed client IPs, and consider TLS/SSL.
-- You can also tunnel connections over SSH instead of opening the DB port directly:
-
-```
-# Example SSH local port forward
-ssh -L 5432:localhost:5432 user@<HOST_IP>
-# Then connect to localhost:5432 on your client machine
-psql -h localhost -p 5432 -U postgres -d postgres
+```bash
+cp .env.example .env && chmod 600 .env
+nano .env                      # DOMAIN, secrets, AWS settings, IMPORT_PATH
+podman compose up -d --build
+podman compose ps              # all services healthy
+podman compose logs -f api
 ```
 
+`IMPORT_PATH` is mounted **read-only** at `/import` in the API container. Admin server-side scans can read drives
+mounted there, but can never change or delete their files.
 
+### Backups
+
+```bash
+scripts/backup.sh                                # nightly from cron: 0 3 * * * /path/to/photo-database/scripts/backup.sh
+scripts/restore.sh backups/daily/<file>.dump     # drill: restores into a scratch DB and compares row counts
+scripts/restore.sh <file> --production           # replace the live DB (asks for confirmation, backs up first)
+```
+
+These scripts back up only the database: metadata, tags, users and grants. The media is in S3, protected by
+versioning (see `aws/README.md`). Set `COMPOSE="docker compose"` to run the scripts with Docker instead of podman.
+
+## Security notes
+- The application connects as `photos`, which is not a superuser and owns only its own database. The `postgres`
+  superuser is for administration only.
+- In `compose.yaml` the database sits on an internal network with no published port and no internet route.

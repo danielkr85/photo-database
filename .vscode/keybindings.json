@@ -22,7 +22,7 @@
     {
         "key": "ctrl+alt+b",
         "command": "workbench.action.tasks.runTask",
-        "args": "Backup Volume"
+        "args": "Backup Database"
     },
     {
         "key": "ctrl+alt+shift+r",

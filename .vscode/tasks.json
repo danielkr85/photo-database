@@ -4,7 +4,7 @@
         {
             "label": "Start Postgres",
             "type": "shell",
-            "command": "podman compose up -d",
+            "command": "podman compose -f compose.dev.yaml up -d",
             "group": "none",
             "presentation": {
                 "reveal": "always",
@@ -15,7 +15,7 @@
         {
             "label": "Stop Postgres",
             "type": "shell",
-            "command": "podman compose down",
+            "command": "podman compose -f compose.dev.yaml down",
             "group": "none",
             "presentation": {
                 "reveal": "always",
@@ -26,7 +26,7 @@
         {
             "label": "Restart Postgres",
             "type": "shell",
-            "command": "podman compose restart",
+            "command": "podman compose -f compose.dev.yaml restart",
             "group": "none",
             "presentation": {
                 "reveal": "always",
@@ -37,7 +37,7 @@
         {
             "label": "View Logs",
             "type": "shell",
-            "command": "podman compose logs -f db",
+            "command": "podman compose -f compose.dev.yaml logs -f db",
             "group": "none",
             "presentation": {
                 "reveal": "always",
@@ -46,9 +46,9 @@
             "problemMatcher": []
         },
         {
-            "label": "Backup Volume",
+            "label": "Backup Database",
             "type": "shell",
-            "command": "if (-not (Test-Path -Path .\\backups)) { New-Item -ItemType Directory -Path .\\backups }; podman volume export postgres_pgdata -o .\\backups\\postgres_backup_$(Get-Date -Format 'yyyyMMdd_HHmmss').tar",
+            "command": "./scripts/backup_db.ps1",
             "group": "none",
             "presentation": {
                 "reveal": "always",
@@ -68,41 +68,31 @@
             "problemMatcher": []
         },
         {
-            "label": "Create Database",
-            "type": "process",
-            "command": "podman",
-            "args": [
-                "compose",
-                "exec",
-                "db",
-                "psql",
-                "-U",
-                "postgres",
-                "-c",
-                "CREATE DATABASE ${input:database};"
-            ],
+            "label": "psql Shell (app role)",
+            "type": "shell",
+            "command": "podman compose -f compose.dev.yaml exec db sh -c 'psql -U \"$APP_DB_USER\" -d \"$APP_DB_NAME\"'",
             "group": "none",
             "presentation": {
                 "reveal": "always",
-                "panel": "new"
+                "panel": "dedicated"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "psql Shell (superuser)",
+            "type": "shell",
+            "command": "podman compose -f compose.dev.yaml exec db psql -U postgres",
+            "group": "none",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
             },
             "problemMatcher": []
         },
         {
             "label": "Show DB Sizes",
-            "type": "process",
-            "command": "podman",
-            "args": [
-                "compose",
-                "exec",
-                "db",
-                "psql",
-                "-U",
-                "${input:postgresUser}",
-                "-At",
-                "-c",
-                "SELECT pg_database.datname, pg_size_pretty(pg_database_size(pg_database.datname)) FROM pg_database;"
-            ],
+            "type": "shell",
+            "command": "podman compose -f compose.dev.yaml exec db psql -U postgres -At -c \"SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database;\"",
             "group": "none",
             "presentation": {
                 "reveal": "always",
@@ -122,20 +112,20 @@
             "problemMatcher": []
         },
         {
-            "label": "psql Shell",
+            "label": "Validate Compose Files",
             "type": "shell",
-            "command": "podman compose exec db psql -U ${input:postgresUser} -d ${env:POSTGRES_DB}",
+            "command": "podman compose -f compose.dev.yaml config --quiet; podman compose -f compose.yaml config --quiet",
             "group": "none",
             "presentation": {
                 "reveal": "always",
-                "panel": "dedicated"
+                "panel": "new"
             },
             "problemMatcher": []
         },
         {
             "label": "Clean All (DANGER: removes volume)",
             "type": "shell",
-            "command": "podman compose down -v",
+            "command": "podman compose -f compose.dev.yaml down -v",
             "group": "none",
             "presentation": {
                 "reveal": "always",
@@ -208,26 +198,6 @@
                 "panel": "new"
             },
             "problemMatcher": []
-        }
-    ],
-    "inputs": [
-        {
-            "id": "postgresUser",
-            "type": "promptString",
-            "description": "Enter Postgres User",
-            "default": "postgres"
-        },
-        {
-            "id": "postgresDB",
-            "type": "promptString",
-            "description": "Enter Postgres Database",
-            "default": "postgres"
-        },
-        {
-            "id": "database",
-            "type": "promptString",
-            "description": "Enter name of database to create",
-            "default": "appdb"
         }
     ]
 }

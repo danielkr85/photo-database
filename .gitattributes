@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# Run by PowerShell on Windows.
+*.ps1 text eol=crlf
+*.dump binary

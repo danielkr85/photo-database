@@ -1,0 +1,104 @@
+# Photo album stack: UI (static) / API (Spring Boot) -> PostgreSQL; media lives in S3.
+# TLS and routing are done by the shared Caddy in the edge project (start it first: it creates the "edge"
+# network). Nothing here publishes ports. Configuration comes from .env (copy .env.example).
+#
+#   podman compose up -d --build
+#
+# The repositories must sit side by side (override with SERVICE_CONTEXT / UI_CONTEXT):
+#   photo-album/{photo-database (this repo), photo-service, photo-ui}
+name: photos
+
+x-defaults: &defaults
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  ui:
+    <<: *defaults
+    build: ${UI_CONTEXT:-../photo-ui}
+    image: localhost/photo-ui:latest
+    networks:
+      edge:
+        aliases: [photo-ui] # upstream name in edge/sites/photos.caddy
+
+  api:
+    <<: *defaults
+    build: ${SERVICE_CONTEXT:-../photo-service}
+    image: localhost/photo-service:latest
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${APP_DB_NAME:-photos}
+      SPRING_DATASOURCE_USERNAME: ${APP_DB_USER:-photos}
+      SPRING_DATASOURCE_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?set APP_JWT_SECRET in .env}
+      APP_CORS_ALLOWED_ORIGINS: https://${DOMAIN:?set DOMAIN in .env}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
+      APP_GOOGLE_CLIENT_ID: ${APP_GOOGLE_CLIENT_ID:-}
+      AWS_REGION: ${AWS_REGION:?set AWS_REGION in .env}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set AWS_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set AWS_SECRET_ACCESS_KEY in .env}
+      APP_S3_BUCKET: ${APP_S3_BUCKET:?set APP_S3_BUCKET in .env}
+      APP_PROCESSING_WORKERS: ${APP_PROCESSING_WORKERS:-2}
+      APP_PROCESSING_WORK_DIR: /work
+      TZ: ${TZ:-UTC}
+    volumes:
+      # Server-side scans read from here. Read-only: the app can never delete or change source files.
+      - ${IMPORT_PATH:-./import}:/import:ro
+      # Scratch space on disk: originals are downloaded here while derivatives are built (videos can be large).
+      - media_work:/work
+    mem_limit: ${API_MEM_LIMIT:-2g}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    # edge: reached by Caddy, and outbound internet for S3 and Google's signing keys. backend: the database.
+    networks:
+      edge:
+        aliases: [photo-api] # upstream name in edge/sites/photos.caddy
+      backend: {}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    <<: *defaults
+    # Same image, volume and init as compose.dev.yaml; this file only drops the published port.
+    image: docker.io/library/postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      APP_DB_NAME: ${APP_DB_NAME:-photos}
+      APP_DB_USER: ${APP_DB_USER:-photos}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - photo_data:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    shm_size: 128mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d $${APP_DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [backend]
+
+networks:
+  edge:
+    external: true
+    name: edge # created by the edge project; shared with its Caddy and the other sites
+  backend:
+    internal: true # no route to the outside world; only api and db live here
+
+volumes:
+  photo_data:
+  media_work:

@@ -1,5 +1,9 @@
-# Ignore host-mounted Postgres data directory when using a host bind mount
-pgdata/
+# Local configuration and secrets
 .env
+
+# Database dumps and host-mounted data
 backups/
+pgdata/
+import/
+
 .aider*

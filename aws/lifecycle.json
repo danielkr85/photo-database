@@ -1,0 +1,23 @@
+{
+  "Rules": [
+    {
+      "ID": "abort-incomplete-uploads",
+      "Status": "Enabled",
+      "Filter": {},
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    },
+    {
+      "ID": "originals-intelligent-tiering",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "originals/" },
+      "Transitions": [{ "Days": 0, "StorageClass": "INTELLIGENT_TIERING" }]
+    },
+    {
+      "ID": "expire-old-versions",
+      "Status": "Enabled",
+      "Filter": {},
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 30 },
+      "Expiration": { "ExpiredObjectDeleteMarker": true }
+    }
+  ]
+}
