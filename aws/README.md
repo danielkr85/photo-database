@@ -59,7 +59,8 @@ aws s3api put-bucket-lifecycle-configuration --bucket BUCKET --lifecycle-configu
 ## 4. IAM user for photo-service
 
 Edit `iam-policy.json`: replace `BUCKET_NAME`. `BACKFILL_BUCKET_NAME` is an older bucket you want to scan and import
-from (read-only); delete that statement if you have none.
+from (read-only; reading tags lets a scan use a saved `modification_time` tag as the date of files without one);
+delete that statement if you have none.
 
 ```bash
 aws iam create-user --user-name photo-service

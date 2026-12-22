@@ -23,7 +23,7 @@
     {
       "Sid": "ReadBackfillSources",
       "Effect": "Allow",
-      "Action": ["s3:ListBucket", "s3:GetObject", "s3:GetObjectAttributes"],
+      "Action": ["s3:ListBucket", "s3:GetObject", "s3:GetObjectAttributes", "s3:GetObjectTagging"],
       "Resource": ["arn:aws:s3:::BACKFILL_BUCKET_NAME", "arn:aws:s3:::BACKFILL_BUCKET_NAME/*"]
     }
   ]
