@@ -7,6 +7,7 @@ URLs, so large videos never pass through Caddy or Spring.
 ```
 originals/{yyyy}/{mm}/{uuid}.{ext}     the uploaded files, untouched (Intelligent-Tiering)
 derivatives/{uuid}/{kind}.{ext}        thumb.webp, preview.webp, poster.webp, playback.mp4
+database-backups/daily|monthly/        nightly pg_dump files written by scripts/backup.sh, never by the app
 ```
 
 Object keys never contain file names, user names or tags.

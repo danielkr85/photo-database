@@ -42,7 +42,7 @@ if [ "$mode" = "--production" ]; then
     read -r -p "This REPLACES the live database with $dump. Type RESTORE to continue: " answer
     [ "$answer" = "RESTORE" ] || { echo "Aborted."; exit 1; }
     echo "Taking a safety backup of the current database first..."
-    scripts/backup.sh
+    scripts/backup.sh --local # not to S3: on a rebuilt server this dump is empty
     $COMPOSE stop api || true
     live=$(db_sh 'printf %s "$APP_DB_NAME"')
     load_into "$live"

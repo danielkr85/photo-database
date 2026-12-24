@@ -20,7 +20,8 @@ creates the empty `photos` database, its non-superuser owner role, and the `cite
 | `compose.yaml` | Full stack (ui, api, db) behind the shared edge Caddy. Publishes no ports. For the server. |
 | `.env.example` | Every setting for both files. Copy it to `.env`. |
 | `db/init/` | First-start init: app role, database, extensions. |
-| `scripts/backup.sh`, `restore.sh` | Server backups (pg_dump, rotation, optional rclone off-site copy) and restore drills. |
+| `scripts/backup.sh`, `restore.sh` | Server backups (pg_dump, rotation, copy to S3) and restore drills. |
+| `scripts/backup-cron.sh` | Nightly cron entry: runs `backup.sh`, logs, and sends a push notification if it fails. |
 | `scripts/backup_db.ps1`, `restore_db.ps1` | The same for the dev database on Windows (used by the VS Code tasks). |
 | `aws/` | S3 bucket, CORS, lifecycle and IAM setup for media storage. |
 | `chart/` | Helm chart for running Postgres alone on Kubernetes (not used by the compose setup). |
@@ -103,13 +104,35 @@ mounted there, but can never change or delete their files.
 ### Backups
 
 ```bash
-scripts/backup.sh                                # nightly from cron: 0 3 * * * /path/to/photo-database/scripts/backup.sh
+scripts/backup.sh                                # back up now, here and to S3 (--local: here only)
 scripts/restore.sh backups/daily/<file>.dump     # drill: restores into a scratch DB and compares row counts
 scripts/restore.sh <file> --production           # replace the live DB (asks for confirmation, backs up first)
 ```
 
 These scripts back up only the database: metadata, tags, users and grants. The media is in S3, protected by
 versioning (see `aws/README.md`). Set `COMPOSE="docker compose"` to run the scripts with Docker instead of podman.
+
+Nightly from cron (the server's clock is UTC). The log is `backups/backup.log`; a failure sends a push notification
+through the edge project's ntfy topic:
+
+```
+0 8 * * * COMPOSE="docker compose" $HOME/photo-album/photo-database/scripts/backup-cron.sh
+```
+
+| Where | Copies |
+|---|---|
+| `backups/` on the server | 14 daily, 8 weekly |
+| `s3://<APP_S3_BUCKET>/database-backups/daily/photos-<day of month>.dump` | the last month, one per day; each is replaced a month later |
+| `s3://<APP_S3_BUCKET>/database-backups/monthly/photos-<yyyy-mm>.dump` | one per month, kept for good |
+
+#### After losing the server
+
+1. Set up the new server as above, with the **same** `APP_S3_BUCKET` (the media is still there). The secrets in `.env`
+   are not in the backup: create new ones, and a new access key for the `photo-service` IAM user if the old one is lost.
+2. Download the newest dump from the S3 console, or `aws s3 cp s3://BUCKET/database-backups/daily/photos-DD.dump .`
+   (sort by date: the numbers are days of the month).
+3. `docker compose up -d db`, then `COMPOSE="docker compose" scripts/restore.sh photos-DD.dump --production`.
+4. `docker compose up -d --build`. Leave the nightly cron job off until the library looks right.
 
 ## Security notes
 - The application connects as `photos`, which is not a superuser and owns only its own database. The `postgres`

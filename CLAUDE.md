@@ -12,6 +12,9 @@ migrating: change things directly, no compatibility shims.
   `citext`/`pg_trgm` extensions. **Never put tables here**: schema changes are Flyway migrations in photo-service.
 - Backups are pg_dump (custom format), never volume exports. Restores pre-create the extensions as superuser and
   filter `EXTENSION` entries out of the pg_restore list (the app role can't restore them).
+- `scripts/backup.sh` copies each dump to `database-backups/` in the media bucket with curl (SigV4, no AWS CLI on the
+  server). It never deletes there, and a restore's safety backup stays local: keep both, so a rebuilt, empty server
+  can't destroy the good copies.
 - `aws/`: S3 bucket/CORS/lifecycle/IAM docs. `chart/`: legacy standalone Helm chart, not used by compose.
 
 ## Conventions
@@ -26,5 +29,5 @@ migrating: change things directly, no compatibility shims.
 - Fresh volume: `podman compose -f compose.dev.yaml down -v && podman compose -f compose.dev.yaml up -d`, then check
   the role is not a superuser and the extensions exist.
 - Backup/restore round-trip of a scratch table (`scripts/backup_db.ps1`, `scripts/restore_db.ps1 -Dump <file>`;
-  on bash: `COMPOSE_FILE=compose.dev.yaml scripts/backup.sh` then `scripts/restore.sh <file>`). Drop the table and
+  on bash: `COMPOSE_FILE=compose.dev.yaml scripts/backup.sh --local` then `scripts/restore.sh <file>`). Drop the table and
   delete `backups/` afterwards.
